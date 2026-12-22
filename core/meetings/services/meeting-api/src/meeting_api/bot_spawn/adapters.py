@@ -186,7 +186,7 @@ class SqlAlchemyMeetingRepo:
             m = (await db.execute(stmt)).scalars().first()
             return _row_to_dict(m) if m else None
 
-    async def latest_auth_session(self, userdata_s3_path) -> Optional[dict]:
+    async def latest_auth_session(self, userdata_s3_path, *, meeting_id=None) -> Optional[dict]:
         from sqlalchemy import select
 
         from ..sessions.models import Meeting, MeetingSession
@@ -197,9 +197,12 @@ class SqlAlchemyMeetingRepo:
                        Meeting.updated_at)
                 .join(Meeting, MeetingSession.meeting_id == Meeting.id)
                 .where(Meeting.data["auth_userdata_path"].astext == userdata_s3_path)
-                .order_by(MeetingSession.session_start_time.desc(), MeetingSession.id.desc())
-                .limit(1)
             )
+            if meeting_id is not None:
+                stmt = stmt.where(Meeting.id == meeting_id)
+            stmt = stmt.order_by(
+                MeetingSession.session_start_time.desc(), MeetingSession.id.desc()
+            ).limit(1)
             row = (await db.execute(stmt)).first()
             if row is None:
                 return None

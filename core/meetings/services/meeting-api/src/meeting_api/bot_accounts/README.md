@@ -60,7 +60,7 @@ Internal (bots network, `include_in_schema=False`):
 | `PUT /internal/bot-accounts/sessions/{id}/profile` | the session's token (random, stored as SHA-256, `hmac.compare_digest`) | session-profile.v1 `WritebackBody`, `parse_profile_upload`'s refusals (413 / 422) → broker `put` (a new id, or the session's `account_id`, owner and platform checked), state `ok`; the workload is stopped after the answer; log `bot_account_saved` (id, owner, platform — never contents) |
 | `POST /internal/bot-accounts/checks/{id}` | the check's token | `{logged_in, detail}` → broker `state` `ok` / `signed_out` |
 | `GET /internal/browser-session-check/{id}` | the check's token | the account's files, for the verify workload's restore |
-| `GET /internal/browser-session/{session_uid}` | the MeetingToken, admitted for exactly that session | a meeting bot that joins as an account restores its profile (session-profile.v1 restore route): `meeting.data.bot_account_id` set, the session the newest one spawned on `bot-account:<id>`, the meeting live |
+| `GET /internal/browser-session/{session_uid}` | the MeetingToken, admitted for exactly that session | a meeting bot that joins as an account restores its profile (session-profile.v1 restore route): `meeting.data.bot_account_id` set, the session the newest one for that meeting on `bot-account:<id>`, the meeting live. Parallel meetings restore isolated copies; only the newest account session may write back |
 
 ## The meeting bot
 

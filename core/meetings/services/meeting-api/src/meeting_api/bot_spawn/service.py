@@ -729,13 +729,14 @@ async def request_bot(
     #     real adapter serializes per-user with a pg advisory lock + a unique partial index backstop;
     #     the fake has no await between the check and the insert). The continue_meeting (reused-
     #     terminal-row) path reopens an existing row and is unchanged.
-    # 2d. Per-identity serialization (#725 C2): one stored session = one live bot. Refuse a
-    #     second concurrent authenticated spawn against the same userdata path with a typed 409
-    #     naming the conflicting meeting. Control-plane pre-check against the tracked active set
-    #     (the issue's default); it runs just before the row insert, so the remaining window is a
-    #     single request interleaving — the storage-side lock fork stays available if a multi-
-    #     replica deployment ever witnesses it.
-    if authenticated and auth_userdata_path:
+    # 2d. Per-identity serialization (#725 C2): the deployment-wide authenticated profile is one
+    #     mutable stored session, so it remains limited to one live bot. A saved bot account is
+    #     different: every workload restores the broker profile into its own container-local
+    #     browser directory. Concurrent account bots may therefore read the same snapshot. Restore
+    #     authorization is scoped to the requesting meeting, while the existing global
+    #     latest_auth_session write-back fence permits only the newest account session to publish
+    #     rotated cookies. That preserves one writer without unnecessarily serializing readers.
+    if authenticated and auth_userdata_path and bot_account_id is None:
         conflict = await repo.find_active_by_userdata(auth_userdata_path)
         if conflict is not None and (reused_row is None or conflict["id"] != reused_row["id"]):
             log_event(

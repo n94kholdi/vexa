@@ -539,12 +539,41 @@ def test_an_explicit_account_is_held_to_every_rule(rig):
     assert rig.repo._meetings[r.json()["id"]]["data"]["bot_account_id"] == mine["id"]
 
 
-def test_one_live_bot_per_account(rig):
+def test_one_account_can_restore_into_parallel_meetings(rig):
+    rig.seed(f"user:{OWNER}")
+    first = _spawn(rig)
+    first_inv = _inv(rig)
+    second = _spawn(rig, native="abc-defg-hik")
+    second_inv = _inv(rig)
+    assert first.status_code == second.status_code == 201
+    for inv in (first_inv, second_inv):
+        path = urlsplit(inv["sessionRestoreUrl"]).path
+        r = rig.client.get(path, headers={"Authorization": f"Bearer {inv['token']}"})
+        assert r.status_code == 200, r.text
+        assert {f["path"]: base64.b64decode(f["data"]) for f in r.json()["files"]} == PROFILE
+    assert _spawn(rig, native="abc-defg-hil", bot_account="none").status_code == 201
+
+
+def test_parallel_account_profile_has_one_write_back_winner(rig):
     acct = rig.seed(f"user:{OWNER}")
     assert _spawn(rig).status_code == 201
-    r = _spawn(rig, native="abc-defg-hik")
-    assert r.status_code == 409 and acct["id"] in r.json()["detail"]
-    assert _spawn(rig, native="abc-defg-hil", bot_account="none").status_code == 201
+    first_inv = _inv(rig)
+    assert _spawn(rig, native="abc-defg-hik").status_code == 201
+    second_inv = _inv(rig)
+
+    first = rig.client.put(
+        urlsplit(first_inv["sessionWritebackUrl"]).path,
+        headers={"Authorization": f"Bearer {first_inv['token']}"},
+        json=_files_body({"Default/Cookies": b"older"}),
+    )
+    assert first.status_code == 403
+    second = rig.client.put(
+        urlsplit(second_inv["sessionWritebackUrl"]).path,
+        headers={"Authorization": f"Bearer {second_inv['token']}"},
+        json=_files_body({"Default/Cookies": b"newest"}),
+    )
+    assert second.status_code == 200, second.text
+    assert dict(rig.broker.files[acct["id"]]) == {"Default/Cookies": b"newest"}
 
 
 def test_a_store_that_cannot_answer_spawns_a_guest_rather_than_failing(rig):

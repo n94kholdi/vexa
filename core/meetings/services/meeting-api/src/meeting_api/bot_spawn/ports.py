@@ -70,12 +70,17 @@ class MeetingRepo(Protocol):
         the identity is deployment-scoped, not per-user."""
         ...
 
-    async def latest_auth_session(self, userdata_s3_path: str) -> Optional[dict]:
+    async def latest_auth_session(
+        self, userdata_s3_path: str, *, meeting_id: Optional[int] = None
+    ) -> Optional[dict]:
         """The NEWEST bot session (by session start) of any meeting whose spawn carried this
         ``userdata_s3_path``, any status, as ``{meeting_id, session_uid, status, end_time,
         updated_at}`` — or ``None``. The session write-back's binding: only this session may
         replace the stored browser session, so a bot whose run was superseded by a later
-        authenticated spawn can no longer write. Cross-user, like ``find_active_by_userdata``."""
+        authenticated spawn can no longer write. When ``meeting_id`` is supplied, select the newest
+        session for that meeting only; bot-account restores use this so concurrent meetings may each
+        restore their own isolated profile while write-back remains globally single-writer.
+        Cross-user, like ``find_active_by_userdata``."""
         ...
 
     async def find_latest(self, user_id: int, platform: str, native_meeting_id: str) -> Optional[dict]:

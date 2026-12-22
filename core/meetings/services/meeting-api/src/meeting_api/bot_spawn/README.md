@@ -73,8 +73,10 @@ exist, be the caller's or a usable company one (404 / 403), match the platform (
 (409, naming the remedy `browser_session_open`).
 
 With an account the spawn is authenticated without the deployment knob: `auth_userdata_path` =
-`bot-account:<id>` (so `find_active_by_userdata` → `AuthSessionBusy` serializes one live bot per
-account, and `latest_auth_session` binds the restore and the write-back to it),
+`bot-account:<id>`. Each meeting restores that profile into its own workload-local browser directory,
+so one saved account may join parallel meetings. `latest_auth_session` scopes restore authorization to
+the requesting meeting but remains account-wide for write-back, making the newest spawned account
+session the only writer and preventing stale parallel copies from replacing newer cookies.
 `meeting.data.bot_account_id` = the id, and the invocation carries `sessionRestoreUrl` and
 `sessionWritebackUrl` (both meeting-api's `/internal/browser-session/<session_uid>`) and no userdata
 path or S3 key. Without one, `BOT_AUTHENTICATED` works exactly as before. The auto-join sweep spawns
