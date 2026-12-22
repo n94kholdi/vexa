@@ -23,6 +23,7 @@ import { firstOrYou, nameOrYou } from "./me";
 import { openPerson } from "./personOpen";
 import { ASK_CHAT_EVENT, NEW_CHAT_AT_EVENT, OPEN_MEETING_EVENT } from "../../platform/events";
 import { refreshMeetings, useLiveMeetings, useLiveMeetingsLoaded } from "../../surfaces/liveMeetings";
+import { stopBot } from "../meetingActions";
 import { parseMeetingInput } from "../../surfaces/meetingId";
 import { getJitsiHosts } from "../../surfaces/jitsiHosts";
 import { defaultBotName } from "../../surfaces/defaultBotName";
@@ -127,6 +128,8 @@ function UpcomingRow({ m }: { m: MeetingMock }) {
  *  when its topic renamed it. */
 function LiveRow({ m, wsName }: { m: MeetingMock; wsName: (s: string) => string }) {
   const [inNow, setInNow] = useState<string[] | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState("");
   const [, tick] = useState(0);
   useEffect(() => {
     const sid = m.call_session;
@@ -141,12 +144,22 @@ function LiveRow({ m, wsName }: { m: MeetingMock; wsName: (s: string) => string 
   const names = inNow ?? peopleOf(m);
   const detail = [m.platform === "vexa_call" ? inNowLine(names, (n) => isMe(n)) : "", Number.isFinite(since) ? elapsed(since) : "",
     m.renamed_from ? "renamed" : "", m.workspace_id ? wsName(m.workspace_id) : ""].filter(Boolean).join(" · ");
+  const canStop = m.platform !== "vexa_call" && !!m.native_id;
+  const stopMeetingBot = async () => {
+    if (stopping) return;
+    setStopping(true); setStopError("");
+    try { await stopBot(m); await refreshMeetings(); }
+    catch (e) { setStopError(e instanceof Error ? e.message : "Couldn't stop bot."); }
+    finally { setStopping(false); }
+  };
   return <div className="vx-s2-mrow" data-live-row={m.id}>
     <ListRow size="md" strong leading={<StatusDot tone="success" label="" />} title={rowLabel(m, callLabel(m))} onSelect={() => openMeeting(m)}
-      detail={detail || undefined} label={m.renamed_from ? `${callLabel(m)} (renamed from ${m.renamed_from})` : undefined}
+      detail={stopError || detail || undefined} label={m.renamed_from ? `${callLabel(m)} (renamed from ${m.renamed_from})` : undefined}
       trailing={<><RowCell w={160} hideNarrow>{names.length ? <span className="vx-s2-faces">
         <AvatarStack names={names} max={3} onOpen={(n) => openPerson({ name: n })} label={(n) => nameOrYou(n)} /></span> : null}</RowCell>
-        <RowCell w={140} align="end"><Badge tone="success" dot>Live</Badge></RowCell><MoreCell m={m} /></>} />
+        <RowCell w={140} align="end"><Badge tone="success" dot>Live</Badge></RowCell>
+        {canStop && <RowCell w={104} align="end"><Button variant="secondary" size="sm" loading={stopping} onClick={(e) => { e.stopPropagation(); void stopMeetingBot(); }}>Stop bot</Button></RowCell>}
+        <MoreCell m={m} /></>} />
   </div>;
 }
 
