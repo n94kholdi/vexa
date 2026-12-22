@@ -5,7 +5,7 @@
  * removal. The orchestrator never imports @vexa/join — only this adapter does. (Ported from
  * services/vexa-bot_new/src/adapters/join-vexa.ts onto the v0.12 ports/contracts.)
  */
-import type { Page } from '@vexa/remote-browser';
+import { validateLoggedIn, type Page } from '@vexa/remote-browser';
 import {
   joinMeeting,
   AdmissionError,
@@ -126,6 +126,16 @@ export function createBrowserJoinDriver(
       };
       let r;
       try {
+        // Establish the saved Google session in this browser before the first
+        // Meet navigation. Never print the verifier's URL or profile contents.
+        if (inv.platform === 'google_meet' && inv.authenticated && inv.sessionRestoreUrl) {
+          const status = await validateLoggedIn(page, 'google');
+          const reachedAccount = new URL(page.url()).origin === 'https://myaccount.google.com';
+          console.info('[account-check] verified=' + status.loggedIn + ' accountPage=' + reachedAccount);
+          if (!status.loggedIn || !reachedAccount) {
+            throw new AdmissionError('join_failure', 'Could not confirm the saved Google session before joining');
+          }
+        }
         r = await joinMeeting(page, {
           meetingUrl: inv.meetingUrl ?? '',
           platform,

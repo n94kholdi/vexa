@@ -58,7 +58,7 @@ check(CDP_DEBUG_ARGS.includes('--remote-debugging-port=9222'),
 type Cookie = { name: string; value: string };
 function makePage(finalUrl: string, cookies: Cookie[]) {
   return {
-    async goto(_url: string, _opts?: unknown) { /* no-op */ },
+    async goto(_url: string, _opts?: unknown) { return { ok: () => true }; },
     async waitForTimeout(_ms: number) { /* no-op */ },
     url() { return finalUrl; },
     context() { return { async cookies() { return cookies; } }; },
@@ -78,6 +78,16 @@ async function decisionMatrix() {
   // (b) bounced to a sign-in URL even WITH a cookie → not loggedIn
   r = await validateLoggedIn(makePage(signinUrl, [{ name: goodCookie, value: 'x' }]), google);
   check(r.loggedIn === false, `expected loggedIn=false when bounced to sign-in url; got ${r.detail}`);
+
+  for (const url of ['about:blank', 'chrome-error://chromewebdata/', 'https://accounts.google.com/', 'https://myaccount.google.com/intro']) {
+    const result = await validateLoggedIn(makePage(url, [{ name: goodCookie, value: 'x' }]), google);
+    check(!result.loggedIn, 'unexpected success outside account page: ' + url);
+  }
+  const stalled = makePage(accountUrl, [{ name: goodCookie, value: 'x' }]);
+  stalled.goto = async () => { throw new Error('timeout'); };
+  check(!(await validateLoggedIn(stalled, google)).loggedIn, 'navigation failure passed');
+  stalled.goto = async () => ({ ok: () => false });
+  check(!(await validateLoggedIn(stalled, google)).loggedIn, 'HTTP error passed');
 
   // (c) on account page but NO auth cookie → not loggedIn
   r = await validateLoggedIn(makePage(accountUrl, [{ name: 'irrelevant', value: 'x' }]), google);

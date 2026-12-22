@@ -39,9 +39,13 @@ export const AUTH_LOGIN_URLS: Record<AuthPlatform, string> = {
 
 export async function validateLoggedIn(page: Page, platform: AuthPlatform): Promise<LoginStatus> {
   const checkUrl = ACCOUNT_URLS[platform];
+  let navigation = 'failed';
   try {
-    await page.goto(checkUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
-  } catch { /* navigation may stall on heavy SPAs; fall through to URL/cookie read */ }
+    const response = await page.goto(checkUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    navigation = response?.ok() ? 'ok' : 'http-error';
+  } catch (error) {
+    navigation = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'failed';
+  }
   await page.waitForTimeout(2500);
 
   const url = page.url();
@@ -51,6 +55,20 @@ export async function validateLoggedIn(page: Page, platform: AuthPlatform): Prom
   try { cookies = await page.context().cookies() as any; } catch { /* ignore */ }
   const hasAuthCookie = AUTH_COOKIES[platform].some((n) => cookies.some((c) => c.name === n && !!c.value));
 
+  if (platform === 'google') {
+    let destination = 'other';
+    try {
+      const current = new URL(url);
+      if (current.origin === 'https://myaccount.google.com') {
+        destination = /^\/(?:u\/\d+\/)?intro(?:\/|$)/.test(current.pathname) ? 'public' : 'account';
+      } else if (current.origin === 'https://accounts.google.com') destination = 'signin';
+      else if (current.protocol === 'chrome-error:') destination = 'error';
+      else if (current.protocol === 'about:') destination = 'blank';
+    } catch { /* invalid destinations never verify */ }
+    const detail = `google-check navigation=${navigation} destination=${destination} cookie=${hasAuthCookie}`;
+    console.info(detail);
+    return { loggedIn: navigation === 'ok' && destination === 'account' && !signedOut && hasAuthCookie, detail };
+  }
   const loggedIn = !signedOut && hasAuthCookie;
   return {
     loggedIn,

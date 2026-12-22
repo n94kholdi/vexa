@@ -39,6 +39,12 @@ import {
   type BrowserContext,
 } from '@vexa/remote-browser';
 import { getJoinBrowserArgs } from '@vexa/join';
+
+/** Incognito opens a private window separate from the restored persistent profile. */
+export function meetingBrowserArgs(authenticated: boolean): string[] {
+  const args = [...getAuthenticatedBrowserArgs(), ...getJoinBrowserArgs()];
+  return authenticated ? args.filter(arg => arg !== '--incognito') : args;
+}
 import type { RecordingMasterFormat } from '@vexa/recording';
 import { isMixedLanePlatform, isPerTrackLanePlatform, type Invocation } from './config.js';
 import type { BotPipeline } from './pipeline.js';
@@ -631,7 +637,7 @@ export async function launchBrowser(inv: Invocation): Promise<BrowserSession> {
   // getAuthenticatedBrowserArgs() is the minimal clean set remote-browser uses for signed-in
   // joins; getJoinBrowserArgs() adds the fake-device / autoplay flags the join lane needs. The
   // join args win on conflict (later wins in Chromium arg parsing).
-  const baseArgs = [...getAuthenticatedBrowserArgs(), ...getJoinBrowserArgs()];
+  const baseArgs = meetingBrowserArgs(!!inv.authenticated);
   const args = [...(authDomains ? withSiteIsolation(baseArgs) : baseArgs), ...pinArgs];
   const { context, page } = await launchPersistentBrowser({ dataDir, args });
   const navigation = await guardMeetingNavigation(context, navigationPolicy);
