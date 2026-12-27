@@ -1,0 +1,15 @@
+/* Bot account picker (surfaces/BotAccountPicker.tsx) — compact control beside a send-bot action.
+ * Tokens only; sits in the send rows and in the sidebar composer. */
+.vx-bot-account { display: flex; align-items: center; gap: var(--space-1_5); min-width: 0; }
+.vx-bot-account-label { font-size: 11.5px; color: var(--t3); white-space: nowrap; }
+.vx-bot-account-select {
+  min-width: 0; max-width: 220px; min-height: 24px; padding: 3px var(--space-1_5);
+  border-radius: var(--radius-md); border: 1px solid var(--line2);
+  background: var(--panel); color: var(--t1); font-size: var(--text-xs); cursor: pointer;
+}
+.vx-bot-account-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vx-bot-account-select:disabled { cursor: default; opacity: .55; }
+@media (max-width: 560px) {
+  .vx-bot-account { flex: 1 1 100%; }
+  .vx-bot-account-select { flex: 1; max-width: none; }
+}

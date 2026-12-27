@@ -29,6 +29,8 @@ import { listCalendars, createCalendar, syncCalendar, type CalendarSyncStamp } f
 import { prepDraftTabDescriptor } from "./meetingPrep";
 import { SpawnLanguagePicker } from "./TranscriptionLanguagePicker";
 import { DEFAULT_CHOICE, choiceProblem, languageSpawnFields, type LanguageChoice } from "./transcriptionLanguage";
+import { BotAccountPicker } from "./BotAccountPicker";
+import { botAccountField } from "./botAccounts";
 
 /** The success line after a connect: lead with what the sync actually FOUND. */
 export function connectOutcome(stamp: CalendarSyncStamp): { ok: boolean; text: string } {
@@ -155,10 +157,12 @@ function ConnectCalendarModal({ onClose, onConnected }: { onClose: () => void; o
 /** The drop-a-bot card's inline sender — same POST /api/bots edge and error taxonomy as the sidebar. */
 function DropBotInline() {
   const [url, setUrl] = useState("");
+  const [botAccount, setBotAccount] = useState("");
   const [sent, setSent] = useState<null | "sending" | "ok" | "err">(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [denial, setDenial] = useState<ServiceDenialPresentation | null>(null);
   const [language, setLanguage] = useState<LanguageChoice>(DEFAULT_CHOICE);
+  const parsedPlatform = parseMeetingInput(url.trim())?.platform ?? null;
   const send = async () => {
     const u = url.trim();
     if (!u || sent === "sending") return;
@@ -171,7 +175,7 @@ function DropBotInline() {
       const r = await fetch("/api/bots", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ platform: parsed.platform, native_meeting_id: parsed.native_meeting_id, meeting_url: u, bot_name: defaultBotName(), ...languageSpawnFields(language) }),
+        body: JSON.stringify({ platform: parsed.platform, native_meeting_id: parsed.native_meeting_id, meeting_url: u, bot_name: defaultBotName(), ...languageSpawnFields(language), ...botAccountField(botAccount) }),
       });
       if (r.ok) {
         setSent("ok"); setUrl(""); setLanguage(DEFAULT_CHOICE);
@@ -202,6 +206,7 @@ function DropBotInline() {
           {sent === "sending" ? "…" : "Send bot"}
         </button>
       </div>
+      <BotAccountPicker platform={parsedPlatform} value={botAccount} onChange={setBotAccount} disabled={sent === "sending"} />
       <SpawnLanguagePicker value={language} onChange={setLanguage} disabled={sent === "sending"} />
       {sent === "ok" && <div className="t-xs c-success lh-snug">Bot sent — admit it in the meeting.</div>}
       {denial
