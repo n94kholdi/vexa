@@ -6,8 +6,7 @@
 import { toolResultUiEvent } from "../surfaces/toolUiEvents";
 
 export const BROWSER_SESSION_OPEN = "vexa:browser-session-open";
-/** Bot accounts changed (a session saved one, one was deleted) — lists re-read. */
-export const BOT_ACCOUNTS_CHANGED = "vexa:bot-accounts-changed";
+export { BOT_ACCOUNTS_CHANGED } from "../surfaces/botAccounts";
 
 export type BotPlatform = "google" | "microsoft" | "zoom";
 export const PLATFORM_NAMES: Record<BotPlatform, string> = { google: "Google", microsoft: "Microsoft", zoom: "Zoom" };

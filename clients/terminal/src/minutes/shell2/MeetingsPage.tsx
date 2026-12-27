@@ -27,6 +27,8 @@ import { stopBot } from "../meetingActions";
 import { parseMeetingInput } from "../../surfaces/meetingId";
 import { getJitsiHosts } from "../../surfaces/jitsiHosts";
 import { defaultBotName } from "../../surfaces/defaultBotName";
+import { BotAccountPicker } from "../../surfaces/BotAccountPicker";
+import { botAccountField } from "../../surfaces/botAccounts";
 import { updatePlannedMeeting } from "../../surfaces/plannedApi";
 import type { MeetingMock } from "../../surfaces/meetingModel";
 import { callLabel, platformLabel } from "../callsList";
@@ -65,7 +67,9 @@ const MoreCell = ({ m }: { m: MeetingMock }) => <RowCell w={28}><Menu label={`Mo
 /** The send block: a link sends the bot; anything else goes to an agent chat. */
 function SendVexa({ inputRef }: { inputRef?: RefObject<HTMLDivElement | null> }) {
   const [text, setText] = useState("");
+  const [botAccount, setBotAccount] = useState("");
   const [sent, setSent] = useState<Sent | null>(null);
+  const parsedPlatform = parseMeetingInput(text.trim())?.platform ?? null;
   const send = async () => {
     const raw = text.trim();
     if (!raw || sent?.state === "sending") return;
@@ -83,7 +87,7 @@ function SendVexa({ inputRef }: { inputRef?: RefObject<HTMLDivElement | null> })
     setSent({ state: "sending", text: raw });
     try {
       const r = await fetch("/api/bots", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ platform: parsed.platform, native_meeting_id: parsed.native_meeting_id, meeting_url: raw, bot_name: defaultBotName() }) });
+        body: JSON.stringify({ platform: parsed.platform, native_meeting_id: parsed.native_meeting_id, meeting_url: raw, bot_name: defaultBotName(), ...botAccountField(botAccount) }) });
       if (!r.ok) throw new Error(r.status === 409 ? "That meeting already has Vexa in it." : r.status === 429 ? "You're at your meeting limit — stop one first." : "Couldn't send Vexa. Try again.");
       setSent({ state: "sent", text: "Vexa is on its way — admit it in the meeting." }); setText("");
       refreshMeetings(); window.setTimeout(refreshMeetings, 2000); window.setTimeout(refreshMeetings, 6000);
@@ -96,6 +100,7 @@ function SendVexa({ inputRef }: { inputRef?: RefObject<HTMLDivElement | null> })
           placeholder="Paste a meeting link, or describe the meeting"
           error={sent?.state === "failed" ? sent.text : undefined}
           hint={sent?.state === "sent" ? sent.text : text.trim() ? "A link sends Vexa; anything else asks an agent to find the meeting" : undefined} />
+        <BotAccountPicker platform={parsedPlatform} value={botAccount} onChange={setBotAccount} disabled={sent?.state === "sending"} />
         <Button type="submit" variant="secondary" size="md" icon={<Bot size={14} />} disabled={!text.trim()} loading={sent?.state === "sending"}>Send</Button>
       </div>
     </form>
