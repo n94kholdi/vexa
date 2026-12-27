@@ -46,7 +46,7 @@ test('stop before Medical ready flushes exactly once', async () => {
   assert.deepEqual(events,['start','stop']);
 });
 
-test('silence cannot start a call and the pilot stops at 98 seconds', async () => {
+test('silence cannot start a call and capture continues past the old pilot cap until explicit stop', async () => {
   const {bridge, ws, frames, ready} = harness();
   bridge.feed(1,new Float32Array(4096));
   assert.equal(ws.onopen,undefined);
@@ -54,7 +54,7 @@ test('silence cannot start a call and the pilot stops at 98 seconds', async () =
   ready();
   assert.ok(frames.length>=640);
   await bridge.stop();
-  assert.equal(frames.reduce((n,f)=>n+f.length,0),98*16000);
+  assert.equal(frames.reduce((n,f)=>n+f.length,0),100*16000);
 });
 
 test('slow track stays aligned after a four-second delivery gap', async () => {
@@ -67,6 +67,24 @@ test('slow track stays aligned after a four-second delivery gap', async () => {
   assert.equal(frames.reduce((n,f)=>n+f.length,0),17*4096);
   assert.ok(frames.every(f=>f.every(x=>x===16384)));
 });
+
+test('long consultations preserve both tracks beyond 10000 chunks', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {bridge,frames,events,ready}=harness();
+  const block=new Float32Array(16000).fill(.125);
+  for(let i=0;i<1010;i++) {
+    bridge.feed(1,block);
+    if(!i) ready();
+    if(i<1008) bridge.feed(2,block);
+    t.mock.timers.tick(2000);
+  }
+  assert.deepEqual(events,['start']);
+  bridge.feed(2,block); bridge.feed(2,block);
+  await bridge.stop();
+  assert.equal(frames.length,10100);
+  assert.ok(frames.every(f=>f.every(x=>x===8192)));
+});
+
 
 test('a clock deficit is flagged even if the socket drains successfully', async t => {
   const events=[];
@@ -118,6 +136,18 @@ test('network observations only include inbound audio counters', async () => {
     assert.equal(pc.setRemoteDescription(),123);
     assert.deepEqual(await globalThis.__medicalHealth(),{packets:2,concealed:400,observed:1,rows:[[0,-1,2,400,-1,-1,-1,-1,-1]]});
   } finally {delete globalThis.RTCPeerConnection;delete globalThis.__medicalHealth;}
+});
+test('timestamp jitter cancels and a sustained forward step is reported once', async () => {
+  const {installMixer}=await import('./medical.mjs');
+  const frameClock=installMixer();
+  const check=frameClock();
+  const gaps=[];
+  for(let i=0;i<200;i++){
+    const step=i>=90?120000:0;
+    const gap=check(i*10000+step+(i%2)*9000,10000);
+    if(gap)gaps.push(gap);
+  }
+  assert.deepEqual(gaps,[120000]);
 });
 test('repeated counters leave room for a later clock event',async()=>{
   const events=[];

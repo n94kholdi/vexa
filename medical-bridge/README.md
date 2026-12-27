@@ -1,13 +1,13 @@
 # Medical bridge for Google Meet
 
-This optional launcher uses the fork's native Google Meet AudioWorklet. It requests silent blocks too, so pauses remain in the mixed 16 kHz mono stream. The pilot stops at 98 seconds of captured samples. Test with synthetic meetings only. This branch has no dedicated capture worker, CPU pinning or playback backup.
+Experimental branch. Read [the comparison plan and failure history](EXPERIMENTS.md) before testing. The bot uses a custom MediaStreamTrackProcessor worker with a flagged page-reader fallback. The launcher checks CPU capacity and raises the bot's relative scheduling weight. Active recording runs until stop, meeting end or failure. Medical's independent server policy still applies. Keep tests synthetic. Playback monitoring runs only in the synthetic harness.
 
 ## Setup
 
 Build the fork's bot from the repository root with `docker build -f core/meetings/services/bot/Dockerfile -t vexaai/vexa-bot:v012 .` using the prerequisites in that Dockerfile. From this directory run
 
 ```sh
-docker build --build-arg BOT_BASE=vexaai/vexa-bot:v012 -t medvexa-medical:native .
+docker build --build-arg BOT_BASE=vexaai/vexa-bot:v012 -t medvexa-medical:continuous .
 docker build -f Relay.Dockerfile -t medvexa-relay:medical .
 python -m pip install -r requirements.txt
 ```
@@ -23,7 +23,7 @@ Use a private persistent Docker volume named vexa-private-spool with directory o
 Run `node --test medical.test.mjs` and `python test_journal.py`. For the browser test use
 
 ```sh
-docker run --rm -i --network none --workdir /app/core/meetings/services/bot --entrypoint node medvexa-medical:native --input-type=module - < clock.test.mjs
+docker run --rm -i --network none --workdir /app/core/meetings/services/bot --entrypoint node medvexa-medical:continuous --input-type=module - < clock.test.mjs
 ```
 
 With disposable infrastructure, `python pilot.py check` checks accounts, and `python pilot.py mock` uses synthetic audio and mock providers. Only after participant consent and authorization for model costs, `python pilot.py meet MEETING-CODE` starts the bot with Medical's selected settings. The bot receives a single-use relay binding. The stable Medical API credential stays outside the bot.

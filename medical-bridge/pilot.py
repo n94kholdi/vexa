@@ -23,7 +23,7 @@ def vexa():
     finally:
         req('DELETE',admin+'/tokens/'+str(t['id']),a)
         print('key revoked')
-image='medvexa-medical:native'
+image='medvexa-medical:continuous'
 
 def smoke(silence):
     with consultation(False) as (url,state):
@@ -42,8 +42,12 @@ def runtime(tag):
     sp.run(['docker','compose','-p','medvexadev','up','-d','--no-deps','--no-build','--wait','runtime'],cwd=compose,env=dict(os.environ,BROWSER_IMAGE=tag),check=True,timeout=100)
 
 
+scheduler='/app/core/meetings/services/bot/dist/capture_cpu.py'
+
 def run(code):
     if not re.fullmatch('[a-z]{3}-[a-z]{4}-[a-z]{3}',code): raise ValueError('invalid meeting code')
+    sp.run(['docker','run','--rm','--pull=never','--network','none','--entrypoint','python3',
+            image,scheduler,'--check'],check=True,timeout=30)
     with vexa() as api, consultation(True) as (url,state):
         acct,=[a for a in api('GET','/bot-accounts')['accounts'] if a['usable'] and a['state']=='ok']
         if api('GET','/bots/status')['count']: raise RuntimeError('another bot is active')
@@ -60,6 +64,9 @@ def run(code):
                     if ids:break
                     time.sleep(1)
                 cid,=ids
+                # Higher relative priority only for this ephemeral bot.
+                sp.run(['docker','update','--cpu-shares','4096',cid],check=True)
+                sp.run(['docker','exec',cid,'python3',scheduler,'--check'],check=True)
                 sp.run(['docker','exec','-i',cid,'node','-e',"require('fs').writeFileSync('/tmp/medical-stream.json',require('fs').readFileSync(0),{mode:384,flag:'wx'})"],input=json.dumps(dict(url=url,meeting='https://meet.google.com/'+code)).encode(),check=True)
                 print('stream assigned')
                 active=None

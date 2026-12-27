@@ -1,5 +1,6 @@
 ARG BOT_BASE=vexaai/vexa-bot:v012
 FROM ${BOT_BASE}
+COPY capture_cpu.py /app/core/meetings/services/bot/dist/capture_cpu.py
 COPY medical.mjs /app/core/meetings/services/bot/dist/medical.mjs
 USER root
 RUN cd /app/core/meetings/services/bot/dist && \
