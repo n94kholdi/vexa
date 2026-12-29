@@ -47,6 +47,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
 
 from ..obs import log_event
+from ..medical_bridge import MedicalBridgeRefused
 from ..service_authority import (
     ServiceAuthorityDenied,
     ServiceAuthorityUnavailable,
@@ -117,7 +118,10 @@ def due_rows(rows: list[dict], *, now: datetime,
         at = _parse_iso(data.get("scheduled_at"))
         if at is None:
             continue
-        if now < at - timedelta(seconds=lead_s) or now > at + timedelta(seconds=grace_s):
+        row_lead = data.get("auto_join_lead_s")
+        effective_lead = (float(row_lead) if isinstance(row_lead, (int, float)) and not isinstance(row_lead, bool)
+                          and row_lead >= 0 else lead_s)
+        if now < at - timedelta(seconds=effective_lead) or now > at + timedelta(seconds=grace_s):
             continue
         retry_at = _parse_iso(data.get("auto_join_next_retry"))
         if retry_at is not None and now < retry_at:
@@ -360,6 +364,7 @@ async def auto_join_tick(
                 token_secret=token_secret,
                 redis_url=redis_url,
                 redis_grant=redis_grant,
+                medical_bridge=data.get("medical_bridge"),
             )
         except DuplicateMeeting:
             # a manual "Send bot now" (or a racing sweep) already claimed it — success, not an error
@@ -385,6 +390,12 @@ async def auto_join_tick(
             continue
         except ServiceAuthorityUnavailable:
             await _stamp_error(row, "service authority unavailable")
+            continue
+        except MedicalBridgeRefused as e:
+            await _stamp_error(row, e.detail or "medical bridge unavailable")
+            continue
+        except ValueError as e:
+            await _stamp_error(row, str(e) or "invalid bot spawn request")
             continue
         except SpawnFailed as e:
             await _stamp_error(row, str(e) or "bot workload failed to start")

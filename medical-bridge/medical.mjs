@@ -13,8 +13,10 @@ const MAX_SKEW = 8 * RATE; // bound delay from disconnected tracks
 
 // The decoded tracks include silent blocks. Each track's sample count is its
 // clock, independent of Playwright delivery jitter and Node timer throttling.
-export function stream(url, socket = () => new WebSocket(url), log = s => console.log('[medical] ' + s)) {
+export function stream(url, socket = () => new WebSocket(url), log = s => console.log('[medical] ' + s), options = {}) {
   // Keep only unsent 100 ms frames. Absolute sample positions survive eviction.
+  const maxSeconds = Number.isFinite(options.maxSeconds) && options.maxSeconds > 0 ? options.maxSeconds : 0;
+  const maxSamples = maxSeconds ? Math.round(maxSeconds * RATE) : Infinity;
   const mix = new Map();
   const positions = new Map();
   const relay = url.includes('/spool/');
@@ -181,7 +183,7 @@ export function stream(url, socket = () => new WebSocket(url), log = s => consol
     const cursor = positions.get(id) ?? Math.max(0, tail - pcm.length);
     if (cursor < sent) { note('late',sent-cursor); log('late-track'); }
     const offset = Math.max(sent, cursor);
-    const end = Math.min(98 * RATE, offset + pcm.length);
+    const end = Math.min(maxSamples, offset + pcm.length);
     for (let i = offset; i < end;) {
       const base = i - i % FRAME;
       let block = mix.get(base);
@@ -199,18 +201,23 @@ export function stream(url, socket = () => new WebSocket(url), log = s => consol
       watchdog = setTimeout(() => { note('stall'); log('stalled'); stop(); }, 30000);
     }
     pump();
-    if (tail === 98 * RATE && !grace) grace = setTimeout(stop, 1500);
+    if (maxSamples !== Infinity && tail >= maxSamples && !grace) grace = setTimeout(stop, 1500);
   }};
 }
 
-// Only the selected ephemeral bot receives a consultation-scoped stream URL.
+// The bot receives ONE single-use capability in its per-spawn environment
+// (workload spec VEXA_MEDICAL_BRIDGE). It never sees Medical's API key or Vexa's admin key.
 export function connect(inv) {
-  const file = '/tmp/medical-stream.json';
-  if (!fs.existsSync(file)) return;
-  const {url, meeting} = JSON.parse(fs.readFileSync(file, 'utf8'));
-  fs.unlinkSync(file);
-  if (inv.meetingUrl?.split('?')[0] !== meeting) return;
-  return stream(url);
+  const raw = process.env.VEXA_MEDICAL_BRIDGE;
+  if (!raw) return;
+  let cfg;
+  try { cfg = JSON.parse(raw); } catch { return; }
+  const url = cfg.relayUrl || cfg.url;
+  const meeting = cfg.meetingUrl || cfg.meeting;
+  if (typeof url !== 'string' || !/^wss?:\/\//.test(url)) return;
+  if (typeof meeting !== 'string') return;
+  if (inv.meetingUrl?.split('?')[0] !== meeting.split('?')[0]) return;
+  return stream(url, undefined, undefined, {maxSeconds: cfg.maxDurationSeconds});
 }
 
 // Preserve Float32 samples across Playwright without serializing thousands

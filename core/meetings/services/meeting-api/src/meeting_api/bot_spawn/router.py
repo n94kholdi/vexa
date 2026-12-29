@@ -31,6 +31,7 @@ from ..service_authority import (
     ServiceAuthorityDenied,
     ServiceAuthorityUnavailable,
 )
+from .. import medical_bridge as _medical_bridge
 from .env_flags import InvalidFlagValue, resolve_spawn_flag
 from .meeting_host import MeetingHostRefused, meeting_host_allowance
 from .ports import (
@@ -364,6 +365,19 @@ def build_router(
                 ),
             )
 
+        try:
+            medical_bridge_choice = _medical_bridge.validate_request(body.get("medical_bridge"))
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        if medical_bridge_choice is not None:
+            try:
+                mb_webhook = _medical_bridge.webhook_config()
+            except ValueError as e:
+                raise HTTPException(status_code=503, detail=str(e))
+            if mb_webhook:
+                x_user_webhook_url = mb_webhook["url"]
+                x_user_webhook_secret = mb_webhook["secret"]
+                webhook_events = mb_webhook["events"]
         platform = str(body.get("platform", "")).strip()
         native_meeting_id = str(body.get("native_meeting_id", "")).strip()
         meeting_url = body.get("meeting_url")
@@ -684,7 +698,13 @@ def build_router(
                     call_data=prepared_call.data if prepared_call else None,
                     bot_account=bot_account,
                     room_principal=room_principal,
+                    medical_bridge=medical_bridge_choice,
                 )
+            except _medical_bridge.MedicalBridgeRefused as e:
+                if prepared_call is not None:
+                    from ..calls import discard_call
+                    await discard_call(calls, prepared_call)
+                raise HTTPException(status_code=e.status, detail=e.detail)
             except Exception:
                 # The room exists before the meeting does; a spawn refused or failed takes it away.
                 if prepared_call is not None:

@@ -46,15 +46,26 @@ test('stop before Medical ready flushes exactly once', async () => {
   assert.deepEqual(events,['start','stop']);
 });
 
-test('silence cannot start a call and the pilot stops at 98 seconds', async () => {
+test('silence cannot start a call, normal duration has no 98-second cap, explicit cap works', async () => {
   const {bridge, ws, frames, ready} = harness();
   bridge.feed(1,new Float32Array(4096));
   assert.equal(ws.onopen,undefined);
-  bridge.feed(1,new Float32Array(100*16000).fill(.125));
+  bridge.feed(1,new Float32Array(120*16000).fill(.125));
   ready();
   assert.ok(frames.length>=640);
   await bridge.stop();
-  assert.equal(frames.reduce((n,f)=>n+f.length,0),98*16000);
+  assert.equal(frames.reduce((n,f)=>n+f.length,0),120*16000);
+  // an explicit per-bot duration cap is honoured
+  const capped = harness();
+  const ws2 = {readyState:1, bufferedAmount:0, send(value) {
+    if (typeof value === 'string') capped.events.push(JSON.parse(value).type);
+    else { assert.equal(capped.events.at(-1), 'start'); capped.frames.push(value); }
+  }};
+  const bridge2=stream('mock', () => ws2, () => {}, {maxSeconds: 5});
+  bridge2.feed(1,new Float32Array(20*16000).fill(.125));
+  ws2.onopen(); ws2.onmessage({data:'{"type":"started"}'});
+  await bridge2.stop();
+  assert.equal(capped.frames.reduce((n,f)=>n+f.length,0),5*16000);
 });
 
 test('slow track stays aligned after a four-second delivery gap', async () => {

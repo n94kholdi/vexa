@@ -87,6 +87,8 @@ SENSITIVE_OMIT_KEYS = frozenset({
     # S3 path of the authenticated browser-session userdata used for authenticated spawns — a
     # pointer to a live browser session's cookies.
     "auth_userdata_path",
+    # Medical relay binding metadata (the capability URL itself is never stored on the row).
+    "medical_bridge",
 })
 
 # ── Response-edge omissions · TIER 2: the OWNER's, and only the owner's ──────────────────────────

@@ -302,6 +302,16 @@ honestly in [Status](#️-status--roadmap).
 
 ---
 
+### Medical Google Meet bridge (optional)
+
+The separate [`medical-bridge/`](medical-bridge/README.md) service lets a Vexa bot deliver a
+Google Meet recording to an independently deployed Medical service. It uses a per-bot single-use
+relay capability injected through the workload env (never a stable Medical or Vexa admin key),
+an AES-GCM encrypted durable spool, record-v1 WSS replay from Medical's acknowledged sample
+position, verified final receipts, signed `webhook.v1` callbacks and setup/health/recovery plus a
+manual synthetic Meet validation procedure. See [`medical-bridge/README.md`](medical-bridge/README.md)
+for configuration, deployment, concurrency limits, retention and the mono-audio limitation.
+
 ## 🏠 Deploy & configure
 
 `make all` brings up the full stack via Docker Compose on one Linux host — each service in its own
