@@ -2,5 +2,6 @@
 !medical.mjs
 !capture_cpu.py
 !relay.py
+!relay_service.py
 !journal.py
 !requirements.txt

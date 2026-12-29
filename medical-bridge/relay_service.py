@@ -103,7 +103,8 @@ class Settings:
         spool = Path(env.get("SPOOL_DIR", env.get("SPOOL", "/spool")))
         db = spool / "bindings.sqlite"
         public = env.get("VEXA_MEDICAL_RELAY_PUBLIC_URL", "").strip() or f"ws://{env.get('BIND', '127.0.0.1')}:{env.get('PORT', '8765')}"
-        _safe_url(public, {"ws", "wss"}, "VEXA_MEDICAL_RELAY_PUBLIC_URL")
+        allow_plain = env.get("VEXA_MEDICAL_ALLOW_HTTP", "").strip().lower() in ("1", "true", "yes", "on")
+        _safe_url(public, {"ws", "wss"}, "VEXA_MEDICAL_RELAY_PUBLIC_URL", allow_plain=allow_plain)
         values = dict(
             spool=spool, bindings_db=db, master_key=master, admin_key=admin_key,
             medical_api_url=api_url, medical_stream_base=stream, medical_api_key=api_key,
@@ -121,7 +122,7 @@ class Settings:
         return cls(**values)
 
 
-def _safe_url(raw: str, schemes: set[str], what: str) -> str:
+def _safe_url(raw: str, schemes: set[str], what: str, allow_plain: bool = False) -> str:
     raw = (raw or "").strip().rstrip("/")
     if not raw:
         raise ValueError(f"{what} is not configured")
@@ -131,7 +132,7 @@ def _safe_url(raw: str, schemes: set[str], what: str) -> str:
     local = u.hostname in ("localhost", "127.0.0.1", "::1", "host.docker.internal")
     plain = {"https": "http", "wss": "ws"}
     allowed = set(schemes)
-    if local:
+    if local or allow_plain:
         allowed |= {plain.get(s, s) for s in schemes}
     if u.scheme not in allowed:
         raise ValueError(f"{what} must use {', '.join(sorted(schemes))} outside loopback")

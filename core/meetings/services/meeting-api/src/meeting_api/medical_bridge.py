@@ -119,7 +119,9 @@ async def issue_binding(bridge: dict, *, transport: httpx.AsyncBaseTransport | N
             raise MedicalBridgeRefused(502, "medical bridge relay returned an invalid binding") from None
         if not isinstance(binding_id, str) or not isinstance(cap_url, str) or not cap_url.startswith(("ws://", "wss://")):
             raise MedicalBridgeRefused(502, "medical bridge relay returned an invalid capability")
-        if not cap_url.startswith("wss://") and urlsplit(cap_url).hostname not in ("localhost", "127.0.0.1", "::1"):
+        allow_plain = os.getenv("VEXA_MEDICAL_ALLOW_HTTP", "").strip().lower() in ("1", "true", "yes", "on")
+        if (not cap_url.startswith("wss://") and not allow_plain
+                and urlsplit(cap_url).hostname not in ("localhost", "127.0.0.1", "::1")):
             raise MedicalBridgeRefused(502, "medical bridge relay capability must use wss:// outside loopback")
         return {"binding_id": binding_id, "capability_url": cap_url}
     if r.status_code in (409, 429):
