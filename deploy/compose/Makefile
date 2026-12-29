@@ -174,15 +174,15 @@ _preflight:
 ## BOT_IMAGE so the runtime spawns your build.
 bot:
 	@echo "→ [1/2] join-env base: vexa/meet-join-env:dev"
-	docker build -f $(REPO_ROOT)/core/meetings/modules/join/Dockerfile.env -t vexa/meet-join-env:dev $(REPO_ROOT)/core/meetings/modules/join
+	docker build -f "$(REPO_ROOT)/core/meetings/modules/join/Dockerfile.env" -t vexa/meet-join-env:dev "$(REPO_ROOT)/core/meetings/modules/join"
 	@echo "→ [2/2] meeting bot: $(BOT_IMAGE)"
 	@# VEXA_IMAGE_VERSION stamps the build into every captured-signal tape this image produces
 	@# (telemetry.ts sessionHeader/sidecarHeader). A dirty tree still stamps its HEAD sha — the tape
 	@# says which commit, never which uncommitted edit, so a fixture from a local build is labelled
 	@# approximately rather than falsely precisely.
 	docker build -t $(BOT_IMAGE) \
-	  --build-arg VEXA_IMAGE_VERSION=$$(git -C $(REPO_ROOT) rev-parse --short HEAD 2>/dev/null || echo unknown) \
-	  -f $(REPO_ROOT)/core/meetings/services/bot/Dockerfile $(REPO_ROOT)
+	  --build-arg VEXA_IMAGE_VERSION=$$(git -C "$(REPO_ROOT)" rev-parse --short HEAD 2>/dev/null || echo unknown) \
+	  -f "$(REPO_ROOT)/core/meetings/services/bot/Dockerfile" "$(REPO_ROOT)"
 	@_rt=$$($(COMPOSE) ps -q runtime 2>/dev/null); _live=""; \
 	 [ -n "$$_rt" ] && _live=$$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $$_rt 2>/dev/null \
 	   | grep '^BROWSER_IMAGE=' | cut -d= -f2-); \
@@ -272,8 +272,8 @@ migrate-storage:
 	LEGACY_SECRET_KEY="$${LEGACY_MINIO_SECRET_KEY:-$${LSK:-$$SK}}" LEGACY_BUCKET="$${LEGACY_MINIO_BUCKET:-$$BK}" \
 	TARGET_ENDPOINT=http://storage:9000 TARGET_ACCESS_KEY="$$AK" TARGET_SECRET_KEY="$$SK" TARGET_BUCKET="$$BK" \
 	STORAGE_VOLUME=$(PROJECT)_storage-data RUN_IMAGE="vexaai/vexa-meeting-api:$$TAG" RUN_PYTHON=python \
-	TOOLS_DIR=$(REPO_ROOT)/deploy/storage NAME_PREFIX=$(PROJECT) RETRY_HINT="make -C deploy/compose migrate-storage" \
-	COPY_ARGS="$(COPY_ARGS)" $(REPO_ROOT)/deploy/storage/migrate-from-minio.sh
+	TOOLS_DIR="$(REPO_ROOT)/deploy/storage" NAME_PREFIX=$(PROJECT) RETRY_HINT="make -C deploy/compose migrate-storage" \
+	COPY_ARGS="$(COPY_ARGS)" "$(REPO_ROOT)/deploy/storage/migrate-from-minio.sh"
 
 ## down — remove containers and the network; keep all data volumes.
 down:
