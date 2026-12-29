@@ -1006,6 +1006,13 @@ services:
       - VEXA_BOT_SIGNIN_EXTRA_HOSTS=${VEXA_BOT_SIGNIN_EXTRA_HOSTS:-}
       # Unproven features (VEXA_FEATURES): empty = the release default, every one off; `all` on a dev stack.
       - VEXA_FEATURES=${VEXA_FEATURES:-}
+      # Optional Medical Google Meet bridge relay (see medical-bridge/README.md).
+      - VEXA_MEDICAL_RELAY_URL=${VEXA_MEDICAL_RELAY_URL:-}
+      - VEXA_MEDICAL_RELAY_ADMIN_KEY=${VEXA_MEDICAL_RELAY_ADMIN_KEY:-}
+      - VEXA_MEDICAL_WEBHOOK_URL=${VEXA_MEDICAL_WEBHOOK_URL:-}
+      - VEXA_MEDICAL_WEBHOOK_SECRET=${VEXA_MEDICAL_WEBHOOK_SECRET:-}
+      - VEXA_MEDICAL_ALLOW_HTTP=${VEXA_MEDICAL_ALLOW_HTTP:-0}
+      - VEXA_MEDICAL_MAX_BOT_SECONDS=${VEXA_MEDICAL_MAX_BOT_SECONDS:-10800}
     volumes:
       - identity-public-key:/run/vexa-identity/public:ro
       - connections-bots-key:/run/vexa-connections/bots:ro

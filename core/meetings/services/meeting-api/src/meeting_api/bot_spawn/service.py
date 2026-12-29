@@ -37,6 +37,7 @@ from ..service_authority import (
     ServiceAuthorityRequest,
     ServiceAuthorityUnavailable,
 )
+from .. import medical_bridge as _medical_bridge
 from .auth_session import auth_session_config
 from .invocation import build_invocation, build_workload_spec, mint_meeting_token
 from .meeting_host import TEAMS_HOST_SUFFIXES, allowance_entries, check_meeting_url_async
@@ -514,6 +515,9 @@ async def request_bot(
     respawn_of: Optional[dict] = None,
     # Nodes the refused attempts ran on; the runtime prefers others (WorkloadSpec.avoidNodes).
     avoid_nodes: Optional[list] = None,
+    # Medical integration: reserve one single-use relay capability and inject ONLY that per-bot
+    # environment into the workload spec. Never contains Medical's stable API key.
+    medical_bridge: Optional[dict] = None,
 ) -> dict:
     """Run the spawn flow and return a MeetingResponse-shaped dict.
 
@@ -684,6 +688,9 @@ async def request_bot(
             "s3_secret_key": auth_cfg.s3_secret_key,
         }
 
+    if medical_bridge is not None:
+        medical_bridge = _medical_bridge.validate_request(medical_bridge)
+
     # 2c. continue_meeting (P3c): reuse a TERMINAL prior meeting row if asked. The reused row keeps
     #     its id (so its transcripts/recordings survive); a fresh session is appended below. This read
     #     stays a plain query — the reused-row path reopens an existing terminal row (no NEW active row
@@ -803,8 +810,17 @@ async def request_bot(
         if respawn_of is None and not no_page and meet_respawn.qualifies(platform, authenticated)
         else None
     )
+    # Medical bridge capability: issue the single-use relay binding AFTER all early refusals and
+    # BEFORE the DB row, so a relay refusal leaves nothing behind. Released on every failure path
+    # before the workload lives.
+    medical_binding: Optional[dict] = None
+    if medical_bridge is not None:
+        medical_binding = await _medical_bridge.issue_binding(medical_bridge)
+
     if respawn_of is not None:
         # The meeting already exists and is already counted: only this run's admission is new.
+        await _medical_bridge.release_binding(medical_binding["binding_id"] if medical_binding else None)
+        medical_binding = None
         await repo.merge_meeting_data(respawn_of["id"], {"service_authority": authority_record})
         row = respawn_of
     elif reused_row is not None:
@@ -845,7 +861,18 @@ async def request_bot(
         reopen_patch["bot_account_id"] = bot_account_id
         # A continued run starts its own respawn budget; None clears a prior run's.
         reopen_patch[meet_respawn.KEY] = respawn_block
-        row = await repo.reopen_meeting(meeting_id=reused_row["id"], data_patch=reopen_patch)
+        if medical_bridge is not None and medical_binding is not None:
+            reopen_patch["medical_consultation_id"] = medical_bridge["consultation_id"]
+            reopen_patch["medical_bridge"] = {
+                "consultation_id": medical_bridge["consultation_id"],
+                "generation": medical_bridge["generation"],
+                "binding_id": medical_binding["binding_id"],
+            }
+        try:
+            row = await repo.reopen_meeting(meeting_id=reused_row["id"], data_patch=reopen_patch)
+        except BaseException:
+            await _medical_bridge.release_binding(medical_binding["binding_id"] if medical_binding else None)
+            raise
     else:
         meeting_data: dict[str, Any] = {}
         if constructed_url:
@@ -889,6 +916,13 @@ async def request_bot(
                 meeting_data["webhook_secret"] = webhook_secret
             if webhook_events:
                 meeting_data["webhook_events"] = webhook_events
+        if medical_bridge is not None and medical_binding is not None:
+            meeting_data["medical_consultation_id"] = medical_bridge["consultation_id"]
+            meeting_data["medical_bridge"] = {
+                "consultation_id": medical_bridge["consultation_id"],
+                "generation": medical_bridge["generation"],
+                "binding_id": medical_binding["binding_id"],
+            }
         try:
             row = await repo.create_meeting_guarded(
                 user_id=user_id,
@@ -898,11 +932,15 @@ async def request_bot(
                 max_concurrent=max_concurrent,
             )
         except MaxBotsExceeded:
+            await _medical_bridge.release_binding(medical_binding["binding_id"] if medical_binding else None)
             log_event(
                 "bot_spawn_max_bots_exceeded", audience="user", level="warning",
                 span="bots.create", user_id=user_id,
                 fields={"cap": max_concurrent},
             )
+            raise
+        except BaseException:
+            await _medical_bridge.release_binding(medical_binding["binding_id"] if medical_binding else None)
             raise
     meeting_id = row["id"]
 
@@ -937,6 +975,7 @@ async def request_bot(
                 await repo.fail_meeting(meeting_id=meeting_id, reason=reason, failure_stage="requested")
             except Exception:  # noqa: BLE001 — failing the row is best-effort; never mask the cause
                 pass
+            await _medical_bridge.release_binding(medical_binding["binding_id"] if medical_binding else None)
             log_event("bot_spawn_failed", audience="system", level="error", span="bots.create",
                       user_id=user_id, meeting_id=str(meeting_id),
                       fields={"reason": reason, "error": type(e).__name__})
@@ -1019,6 +1058,7 @@ async def request_bot(
     #     said no to, and the stop's own direct teardown cannot reach a workload that does not exist
     #     yet. Refusing HERE means the common case creates no pod at all.
     if await _stop_requested_on(repo, meeting_id):
+        await _medical_bridge.release_binding(medical_binding["binding_id"] if medical_binding else None)
         await _terminalize_as_stopped(repo, meeting_id, row.get("status"), fenced_before_spawn=True)
         log_event("bot_spawn_fenced_by_stop", audience="user", level="warning",
                   span="bots.create", user_id=user_id, meeting_id=str(meeting_id),
@@ -1038,6 +1078,10 @@ async def request_bot(
         invocation=invocation,
         callback_url=f"{meeting_api_url}/runtime/callback",
         avoid_nodes=avoid_nodes,
+        extra_env=(
+            _medical_bridge.bot_env(medical_binding, medical_bridge, join_url)
+            if medical_binding is not None and medical_bridge is not None else None
+        ),
     )
     try:
         result = await runtime.create_workload(spec)
@@ -1049,12 +1093,14 @@ async def request_bot(
         if spawned_state in ("stopped", "destroyed"):
             raise SpawnFailed(f"workload dead on spawn: {result.get('stopReason') or spawned_state}")
     except QuotaExceeded:
+        await _medical_bridge.release_binding(medical_binding["binding_id"] if medical_binding else None)
         log_event(
             "bot_spawn_quota_exceeded", audience="user", level="warning",
             span="bots.create", user_id=user_id, meeting_id=str(meeting_id),
         )
         raise
     except SpawnFailed as e:
+        await _medical_bridge.release_binding(medical_binding["binding_id"] if medical_binding else None)
         # No workload came up. Mark the just-inserted meeting row `failed` with the reason so no
         # `requested` row lingers for the 5-minute reaper to flip reason-less (#718): the failure and
         # its cause are on the row NOW, and POST /bots answers 502 with the same reason. The row is
@@ -1093,6 +1139,7 @@ async def request_bot(
     try:
         row = await repo.set_bot_container(meeting_id=meeting_id, bot_container_id=workload_id)
     except Exception as e:  # noqa: BLE001 — any post-spawn DB failure must trigger compensation
+        await _medical_bridge.release_binding(medical_binding["binding_id"] if medical_binding else None)
         try:
             await runtime.delete_workload(workload_id)
         except Exception as teardown_err:  # noqa: BLE001 — teardown is best-effort, never masks the cause

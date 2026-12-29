@@ -61,6 +61,18 @@ the exact inversion of [#815](https://github.com/Vexa-ai/vexa/issues/815), where
 
 The typed events are additive: `meeting.status_change` still fires for the same transition.
 
+## Medical bridge webhooks
+
+When a bot is spawned with a `medical_bridge` block, meeting-api can use the operator-configured
+callback (`VEXA_MEDICAL_WEBHOOK_URL` / `VEXA_MEDICAL_WEBHOOK_SECRET`) instead of a caller-supplied
+webhook. The meeting row carries `data.medical_consultation_id` so the Medical receiver can map
+Vexa meeting/session ids to its consultation; the internal relay binding metadata
+(`medical_bridge`) is stripped from responses and webhook payloads. Subscribe to
+`meeting.status_change`, `meeting.started`, `meeting.completed` and `bot.failed` for full status and
+failure-reason mapping. Medical verifies the same timestamped HMAC signature below, rejects stale
+timestamps, deduplicates `event_id`, and finalizes its bot job only after the bot ended and durable
+audio delivery is verified.
+
 ## Signature
 
 Each delivery carries `Content-Type: application/json` and, when a secret is set:

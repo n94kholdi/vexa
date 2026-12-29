@@ -12,14 +12,19 @@ FROM python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9
 # image builds on amd64 and arm64 hosts. A supported release built with a supported Go (1.35.9: Go 1.26):
 # the K8sBackend uses only `create -f -`, `get pod` and `delete pod`, core v1 calls every cluster serves.
 ARG KUBECTL_VERSION=v1.35.9
+# Set INSTALL_KUBECTL=1 for RUNTIME_BACKEND=k8s/Helm builds. Compose uses DockerBackend and
+# does not need kubectl, so default 0 avoids fetching dl.k8s.io on restricted networks.
+ARG INSTALL_KUBECTL=0
 RUN set -eux; \
-    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl; \
-    arch="$(dpkg --print-architecture)"; case "$arch" in amd64) karch=amd64;; arm64) karch=arm64;; *) karch="$arch";; esac; \
-    base="https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${karch}/kubectl"; \
-    curl -fsSL "$base" -o /usr/local/bin/kubectl; \
-    echo "$(curl -fsSL "$base.sha256")  /usr/local/bin/kubectl" | sha256sum -c -; \
-    chmod +x /usr/local/bin/kubectl; \
-    apt-get purge -y curl; apt-get autoremove -y; rm -rf /var/lib/apt/lists/*
+    if [ "$INSTALL_KUBECTL" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends ca-certificates curl; \
+      arch="$(dpkg --print-architecture)"; case "$arch" in amd64) karch=amd64;; arm64) karch=arm64;; *) karch="$arch";; esac; \
+      base="https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${karch}/kubectl"; \
+      curl -fsSL "$base" -o /usr/local/bin/kubectl; \
+      echo "$(curl -fsSL "$base.sha256")  /usr/local/bin/kubectl" | sha256sum -c -; \
+      chmod +x /usr/local/bin/kubectl; \
+      apt-get purge -y curl; apt-get autoremove -y; rm -rf /var/lib/apt/lists/*; \
+    fi
 
 # uv via PyPI (ghcr.io is unreachable in this build env) — pinned for deterministic resolves, at a
 # release past the advisories fixed in 0.11.15.

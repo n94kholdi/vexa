@@ -42,6 +42,8 @@ _INTERNAL_DATA_KEYS = frozenset({
     # Stored on the meeting for readers that ask (prod-cutover R4); a 0.12 webhook receiver gets the
     # payload it always got.
     "transcript_gaps",
+    # Medical relay binding metadata; medical_consultation_id stays so Medical can map events.
+    "medical_bridge",
 })
 
 
