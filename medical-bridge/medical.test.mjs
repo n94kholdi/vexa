@@ -158,3 +158,22 @@ test('relay drain latency stays separate from the source clock',async t=>{
   ws.onmessage({data:'{"type":"committed"}'});
   await done;
 });
+
+
+test('startTimeoutMs overrides startup watchdog without premature 90s drop', async () => {
+  const logs = [];
+  const ws = { readyState: 1, bufferedAmount: 0, send() {}, close() {} };
+  stream('ws://local/spool/test', () => ws, s => logs.push(s), { startTimeoutMs: 40 });
+  await new Promise(r => setTimeout(r, 80));
+  assert.ok(logs.includes('no signal'), 'expected no signal after custom startTimeoutMs');
+  const b2 = stream('ws://local/spool/test', () => ws, () => {}, { startTimeoutMs: 5000 });
+  await new Promise(r => setTimeout(r, 20));
+  let started = false;
+  ws.send = x => { if (typeof x === 'string' && x.includes('start')) started = true; };
+  b2.feed(0, new Float32Array([0.5]), 0, 0);
+  ws.onopen();
+  assert.ok(started, 'expected feed after delay to still start within startTimeoutMs');
+  const done = b2.stop();
+  ws.onmessage({ data: '{"type":"committed"}' });
+  await done;
+});

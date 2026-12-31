@@ -158,7 +158,8 @@ export function stream(url, socket = () => new WebSocket(url), log = s => consol
 
   }
 
-  watchdog = setTimeout(stop, 90000);
+  const startTimeoutMs = Number.isFinite(options.startTimeoutMs) && options.startTimeoutMs > 0 ? options.startTimeoutMs : 1800000;
+  watchdog = setTimeout(stop, startTimeoutMs);
   return {stop, health({packets,concealed,observed,rows=[]}) {
     if (!observed || closing) return;
     // Only numeric counter rows may leave the page. Never log page-provided strings.
