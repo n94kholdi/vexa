@@ -222,3 +222,19 @@ def test_startup_recovers_interrupted_encrypted_spool(tmp_path):
             time.sleep(0.05)
     assert seen == {"warnings": ["interrupted", "unknown"], "samples": 4000}
     assert not path.exists()
+
+
+def test_expired_waiting_binding_is_pruned_before_concurrency_limit(tmp_path):
+    from relay_service import BindingStore
+    import time
+    store = BindingStore(tmp_path / "bindings.sqlite", tmp_path)
+    try:
+        r1 = store.create("20261231-000001", "a" * 32, "cap1", "j1.sqlite", max_concurrency=1, ttl_seconds=10)
+        # Age the waiting binding beyond TTL
+        store.db.execute("UPDATE bindings SET created_at=? WHERE id=?", (time.time() - 30, r1["id"]))
+        store.db.commit()
+        r2 = store.create("20261231-000002", "b" * 32, "cap2", "j2.sqlite", max_concurrency=1, ttl_seconds=10)
+        assert store.get(r1["id"]) is None
+        assert store.get(r2["id"]) is not None
+    finally:
+        store.close()

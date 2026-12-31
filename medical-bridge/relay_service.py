@@ -74,8 +74,8 @@ class Settings:
     medical_stream_base: str
     medical_api_key: str
     public_base_url: str
-    max_concurrency: int = 8
-    binding_ttl_seconds: int = 1800
+    max_concurrency: int = 16
+    binding_ttl_seconds: int = 600
     retention_hours: int = 24
     quota_bytes: int = 4 * 3600 * 32000
     retry_max_attempts: int = 0          # 0 = retry forever while the service runs
@@ -109,8 +109,8 @@ class Settings:
             spool=spool, bindings_db=db, master_key=master, admin_key=admin_key,
             medical_api_url=api_url, medical_stream_base=stream, medical_api_key=api_key,
             public_base_url=public.rstrip("/"),
-            max_concurrency=int(env.get("VEXA_MEDICAL_MAX_CONCURRENCY", "8")),
-            binding_ttl_seconds=int(env.get("VEXA_MEDICAL_BINDING_TTL_SECONDS", "1800")),
+            max_concurrency=int(env.get("VEXA_MEDICAL_MAX_CONCURRENCY", "16")),
+            binding_ttl_seconds=int(env.get("VEXA_MEDICAL_BINDING_TTL_SECONDS", "600")),
             retention_hours=int(env.get("VEXA_MEDICAL_SPOOL_RETENTION_HOURS", "24")),
             quota_bytes=int(env.get("VEXA_MEDICAL_SPOOL_QUOTA_BYTES", str(4 * 3600 * 32000))),
             retry_max_attempts=int(env.get("VEXA_MEDICAL_RETRY_MAX_ATTEMPTS", "0")),
@@ -171,10 +171,20 @@ class BindingStore:
     def _row(self, row) -> dict | None:
         return dict(row) if row is not None else None
 
-    def create(self, cid: str, generation: str, cap: str, journal: str, max_concurrency: int) -> dict:
+    def create(self, cid: str, generation: str, cap: str, journal: str, max_concurrency: int, ttl_seconds: int = 600) -> dict:
         now = time.time()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            stale_rows = self.db.execute(
+                "SELECT id, journal FROM bindings WHERE state='waiting' AND created_at < ?",
+                (now - ttl_seconds,),
+            ).fetchall()
+            for srow in stale_rows:
+                self.db.execute("DELETE FROM bindings WHERE id=?", (srow["id"],))
+                try:
+                    (self.spool / srow["journal"]).unlink(missing_ok=True)
+                except OSError:
+                    pass
             active = self.db.execute(
                 "SELECT COUNT(*) FROM bindings WHERE state IN ('waiting','active','captured','delivering')").fetchone()[0]
             old = self.db.execute("SELECT * FROM bindings WHERE cid=? AND generation=?",
@@ -271,7 +281,7 @@ class Relay:
             raise HTTPException(422, "invalid generation")
         cap = secrets.token_urlsafe(32)
         journal = f"{cid}-{generation}.sqlite"
-        row = self.store.create(cid, generation, cap, journal, self.s.max_concurrency)
+        row = self.store.create(cid, generation, cap, journal, self.s.max_concurrency, self.s.binding_ttl_seconds)
         return {"binding_id": row["id"], "capability_url": f"{self.s.public_base_url}/spool/{cap}",
                 "consultation_id": cid, "generation": generation,
                 "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["created_at"] + self.s.binding_ttl_seconds))}

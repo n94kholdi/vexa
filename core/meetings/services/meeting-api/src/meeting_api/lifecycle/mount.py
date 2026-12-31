@@ -701,6 +701,15 @@ def mount_lifecycle(
                     log_event("meeting_copilot_reap_failed", audience="system", level="warning",
                               span="lifecycle.callback",
                               fields={"meeting_row_id": meeting_row_id, "error": str(e)})
+            data_dict = meeting_row.get("data") if isinstance(meeting_row.get("data"), dict) else {}
+            bridge_meta = data_dict.get("medical_bridge") if isinstance(data_dict.get("medical_bridge"), dict) else {}
+            bid = bridge_meta.get("binding_id")
+            if isinstance(bid, str) and bid:
+                try:
+                    from .. import medical_bridge as _medical_bridge
+                    await _medical_bridge.release_binding(bid)
+                except Exception:  # noqa: BLE001 — relay TTL pruning is the backstop
+                    pass
         # NEW-SESSION MARKER (mirror of the reap above): when a meeting goes ACTIVE, write a
         # `session_start` marker onto the same ROW-scoped stream. tc:meeting:{row_id} is SHARED across a
         # meeting's sessions — a re-sent bot REUSES a terminal row — so a prior session's `session_end`
